@@ -95,8 +95,19 @@ async function updateApplicationField(rowIndex, fieldName, value) {
     });
 
     const headers = response.data.values[0];
-    const columnIndex = headers.indexOf(fieldName);
-    
+    let columnIndex = headers.indexOf(fieldName);
+
+    if (columnIndex === -1) {
+      const normalize = value => String(value).toLowerCase().replace(/[^a-z]/g, '');
+      const normalizedField = normalize(fieldName);
+      columnIndex = headers.findIndex(header => normalize(header) === normalizedField);
+    }
+
+    if (columnIndex === -1 && /status/i.test(fieldName)) {
+      const statusHeader = headers.findIndex(header => /status/i.test(header));
+      columnIndex = statusHeader;
+    }
+
     if (columnIndex === -1) {
       throw new Error(`Column "${fieldName}" not found`);
     }

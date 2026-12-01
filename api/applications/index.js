@@ -91,7 +91,7 @@ module.exports = async (req, res) => {
       
       // Handle regular field update
       const { fieldName, value } = req.body;
-      
+
       if (!fieldName) {
         return res.status(400).json({ error: 'Field name is required' });
       }
@@ -99,35 +99,47 @@ module.exports = async (req, res) => {
       // Get current application to get old value
       const applications = await getAllApplications();
       const application = applications.find(app => String(app.rowIndex) === String(req.query.rowIndex));
-      
+
       if (!application) {
         return res.status(404).json({ error: 'Application not found' });
       }
 
-      const oldValue = application[fieldName] || '';
-      
+      const statusFieldName = Object.keys(application).find(key => {
+        const normalized = key.toLowerCase().replace(/[^a-z]/g, '');
+        return normalized.includes('clearanceapplicationstatus') || normalized === 'status';
+      });
+      const resolvedFieldName = fieldName.toLowerCase().includes('status') && statusFieldName
+        ? statusFieldName
+        : fieldName;
+
+      const oldValue = application[resolvedFieldName] || application[fieldName] || '';
+
       // Update Google Sheet
-      await updateApplicationField(req.query.rowIndex, fieldName, value);
-      
-      // If updating Remarks field with status, also update row color
-      if (fieldName === 'Remarks' && (value === 'For Resubmission' || value === 'Approved')) {
+      await updateApplicationField(req.query.rowIndex, resolvedFieldName, value);
+
+      const isStatusUpdate = resolvedFieldName !== fieldName || /status/i.test(resolvedFieldName);
+      if (isStatusUpdate && (value === 'For Resubmission' || value === 'Approved')) {
         await updateRowColor(req.query.rowIndex, value);
       }
 
-      // Log the change
-      await sql`
-        INSERT INTO audit_logs (user_id, username, action, application_row, application_title, field_name, old_value, new_value)
-        VALUES (
-          ${authResult.user.userId},
-          ${authResult.user.username},
-          'update',
-          ${req.query.rowIndex},
-          ${application['APPROVED RESEARCH TITLE'] || 'N/A'},
-          ${fieldName},
-          ${oldValue},
-          ${value}
-        )
-      `;
+      // Auditing must not turn a successful Google Sheets update into a failed API response.
+      try {
+        await sql`
+          INSERT INTO audit_logs (user_id, username, action, application_row, application_title, field_name, old_value, new_value)
+          VALUES (
+            ${authResult.user.userId},
+            ${authResult.user.username},
+            'update',
+            ${req.query.rowIndex},
+            ${application['APPROVED RESEARCH TITLE'] || 'N/A'},
+            ${resolvedFieldName},
+            ${oldValue},
+            ${value}
+          )
+        `;
+      } catch (auditError) {
+        console.error('Audit log failed after application update:', auditError);
+      }
 
       return res.status(200).json({ message: 'Application updated successfully' });
     }
