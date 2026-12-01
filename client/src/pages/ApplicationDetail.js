@@ -115,11 +115,17 @@ const ApplicationDetail = () => {
     );
     if (!ok) return;
 
+    showToast(
+      isApproval ? 'Processing application approval...' : 'Submitting resubmission comment...',
+      'warning'
+    );
+
     try {
       setUpdating(true);
+      let commentField = null;
 
       if (!isApproval) {
-        const commentField = Object.keys(application || {}).find(key => key.toLowerCase() === 'comments' || key.toLowerCase() === 'comment') || 'COMMENTS';
+        commentField = Object.keys(application || {}).find(key => key.toLowerCase() === 'comments' || key.toLowerCase() === 'comment') || 'COMMENTS';
         const existingComments = getCommentsValue(application);
         const updatedComments = existingComments 
           ? `${existingComments}\n\n${newComment.trim()}`
@@ -138,7 +144,7 @@ const ApplicationDetail = () => {
       setApplication({
         ...application,
         'Research Ethics Clearance Application Status': statusValue,
-        ...(isApproval ? {} : { [Object.keys(application || {}).find(key => key.toLowerCase() === 'comments' || key.toLowerCase() === 'comment') || 'COMMENTS']: application?.[Object.keys(application || {}).find(key => key.toLowerCase() === 'comments' || key.toLowerCase() === 'comment') || 'COMMENTS'] || newComment.trim() })
+        ...(isApproval ? {} : { [commentField]: getCommentsValue(application) ? `${getCommentsValue(application)}\n\n${newComment.trim()}` : newComment.trim() })
       });
 
       setNewComment('');

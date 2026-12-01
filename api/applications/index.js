@@ -67,9 +67,14 @@ module.exports = async (req, res) => {
         
         // Update Google Sheet status
         await updateApplicationField(req.query.rowIndex, 'Research Ethics Clearance Application Status', statusText);
-        
-        // Update row color based on action
-        await updateRowColor(req.query.rowIndex, action);
+
+        // Row formatting is a best-effort enhancement. A Sheets formatting
+        // failure must not turn a successful status update into a 500 response.
+        try {
+          await updateRowColor(req.query.rowIndex, action);
+        } catch (colorError) {
+          console.error('Row color update failed after status update:', colorError);
+        }
 
         // Log the change
         await sql`
@@ -119,7 +124,11 @@ module.exports = async (req, res) => {
 
       const isStatusUpdate = resolvedFieldName !== fieldName || /status/i.test(resolvedFieldName);
       if (isStatusUpdate && (value === 'For Resubmission' || value === 'Approved')) {
-        await updateRowColor(req.query.rowIndex, value);
+        try {
+          await updateRowColor(req.query.rowIndex, value);
+        } catch (colorError) {
+          console.error('Row color update failed after field update:', colorError);
+        }
       }
 
       // Auditing must not turn a successful Google Sheets update into a failed API response.
