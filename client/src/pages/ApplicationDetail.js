@@ -122,29 +122,33 @@ const ApplicationDetail = () => {
 
     try {
       setUpdating(true);
-      let commentField = null;
+      const updates = [];
+      const statusValue = isApproval ? 'Approved' : 'For Resubmission';
+      let updatedComments = '';
 
       if (!isApproval) {
-        commentField = Object.keys(application || {}).find(key => key.toLowerCase() === 'comments' || key.toLowerCase() === 'comment') || 'COMMENTS';
+        const commentField = Object.keys(application || {}).find(key => key.toLowerCase() === 'comments' || key.toLowerCase() === 'comment') || 'COMMENTS';
         const existingComments = getCommentsValue(application);
-        const updatedComments = existingComments 
+        updatedComments = existingComments
           ? `${existingComments}\n\n${newComment.trim()}`
           : newComment.trim();
 
-        await applicationService.update(rowIndex, commentField, updatedComments);
-        setApplication({
-          ...application,
-          [commentField]: updatedComments
-        });
+        updates.push({ fieldName: commentField, value: updatedComments });
       }
 
-      const statusValue = isApproval ? 'Approved' : 'For Resubmission';
-      await applicationService.update(rowIndex, 'Research Ethics Clearance Application Status', statusValue);
+      updates.push({
+        fieldName: 'Research Ethics Clearance Application Status',
+        value: statusValue
+      });
+
+      await applicationService.updateDecision(rowIndex, updates);
 
       setApplication({
         ...application,
         'Research Ethics Clearance Application Status': statusValue,
-        ...(isApproval ? {} : { [commentField]: getCommentsValue(application) ? `${getCommentsValue(application)}\n\n${newComment.trim()}` : newComment.trim() })
+        ...(isApproval ? {} : {
+          [updates[0].fieldName]: updatedComments
+        })
       });
 
       setNewComment('');

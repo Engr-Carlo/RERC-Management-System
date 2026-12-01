@@ -79,6 +79,11 @@ async function getAllApplications() {
 }
 
 async function updateApplicationField(rowIndex, fieldName, value) {
+  await updateApplicationFields(rowIndex, [{ fieldName, value }]);
+  return true;
+}
+
+async function updateApplicationFields(rowIndex, updates) {
   const sheets = await initializeGoogleSheets();
   if (!sheets) {
     throw new Error('Google Sheets not initialized');
@@ -95,32 +100,35 @@ async function updateApplicationField(rowIndex, fieldName, value) {
     });
 
     const headers = response.data.values[0];
-    let columnIndex = headers.indexOf(fieldName);
+    const normalize = value => String(value).toLowerCase().replace(/[^a-z]/g, '');
+    const data = updates.map(({ fieldName, value }) => {
+      let columnIndex = headers.indexOf(fieldName);
 
-    if (columnIndex === -1) {
-      const normalize = value => String(value).toLowerCase().replace(/[^a-z]/g, '');
-      const normalizedField = normalize(fieldName);
-      columnIndex = headers.findIndex(header => normalize(header) === normalizedField);
-    }
+      if (columnIndex === -1) {
+        const normalizedField = normalize(fieldName);
+        columnIndex = headers.findIndex(header => normalize(header) === normalizedField);
+      }
 
-    if (columnIndex === -1 && /status/i.test(fieldName)) {
-      const statusHeader = headers.findIndex(header => /status/i.test(header));
-      columnIndex = statusHeader;
-    }
+      if (columnIndex === -1 && /status/i.test(fieldName)) {
+        columnIndex = headers.findIndex(header => /status/i.test(header));
+      }
 
-    if (columnIndex === -1) {
-      throw new Error(`Column "${fieldName}" not found`);
-    }
+      if (columnIndex === -1) {
+        throw new Error(`Column "${fieldName}" not found`);
+      }
 
-    const columnLetter = numberToColumnLetter(columnIndex);
-    const range = `${sheetName}!${columnLetter}${rowIndex}`;
-
-    await sheets.spreadsheets.values.update({
-      spreadsheetId,
-      range,
-      valueInputOption: 'RAW',
-      requestBody: {
+      const columnLetter = numberToColumnLetter(columnIndex);
+      return {
+        range: `${sheetName}!${columnLetter}${rowIndex}`,
         values: [[value]],
+      };
+    });
+
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: {
+        valueInputOption: 'RAW',
+        data,
       },
     });
 
@@ -215,4 +223,4 @@ async function updateRowColor(rowIndex, status) {
   }
 }
 
-module.exports = { getAllApplications, updateApplicationField, updateRowColor };
+module.exports = { getAllApplications, updateApplicationField, updateApplicationFields, updateRowColor };

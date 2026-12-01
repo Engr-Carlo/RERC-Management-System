@@ -1,5 +1,5 @@
 const { sql } = require('../_lib/db');
-const { getAllApplications, updateApplicationField, updateRowColor } = require('../_lib/googleSheets');
+const { getAllApplications, updateApplicationField, updateApplicationFields, updateRowColor } = require('../_lib/googleSheets');
 const { authenticateToken } = require('../_lib/auth');
 
 module.exports = async (req, res) => {
@@ -95,10 +95,10 @@ module.exports = async (req, res) => {
       }
       
       // Handle regular field update
-      const { fieldName, value } = req.body;
+      const { fieldName, value, updates } = req.body;
 
-      if (!fieldName) {
-        return res.status(400).json({ error: 'Field name is required' });
+      if (!fieldName && !Array.isArray(updates)) {
+        return res.status(400).json({ error: 'Field name or updates are required' });
       }
 
       // Get current application to get old value
@@ -113,6 +113,53 @@ module.exports = async (req, res) => {
         const normalized = key.toLowerCase().replace(/[^a-z]/g, '');
         return normalized.includes('clearanceapplicationstatus') || normalized === 'status';
       });
+
+      if (Array.isArray(updates)) {
+        if (updates.length === 0 || updates.some(update => !update?.fieldName || update.value === undefined)) {
+          return res.status(400).json({ error: 'Each update requires a fieldName and value' });
+        }
+
+        const resolvedUpdates = updates.map(update => ({
+          fieldName: update.fieldName.toLowerCase().includes('status') && statusFieldName
+            ? statusFieldName
+            : update.fieldName,
+          value: update.value,
+        }));
+
+        await updateApplicationFields(req.query.rowIndex, resolvedUpdates);
+
+        try {
+          await updateRowColor(
+            req.query.rowIndex,
+            resolvedUpdates.find(update => /status/i.test(update.fieldName))?.value
+          );
+        } catch (colorError) {
+          console.error('Row color update failed after decision update:', colorError);
+        }
+
+        for (const update of resolvedUpdates) {
+          try {
+            await sql`
+              INSERT INTO audit_logs (user_id, username, action, application_row, application_title, field_name, old_value, new_value)
+              VALUES (
+                ${authResult.user.userId},
+                ${authResult.user.username},
+                'update',
+                ${req.query.rowIndex},
+                ${application['APPROVED RESEARCH TITLE'] || 'N/A'},
+                ${update.fieldName},
+                ${application[update.fieldName] || ''},
+                ${update.value}
+              )
+            `;
+          } catch (auditError) {
+            console.error('Audit log failed after decision update:', auditError);
+          }
+        }
+
+        return res.status(200).json({ message: 'Application decision updated successfully' });
+      }
+
       const resolvedFieldName = fieldName.toLowerCase().includes('status') && statusFieldName
         ? statusFieldName
         : fieldName;
