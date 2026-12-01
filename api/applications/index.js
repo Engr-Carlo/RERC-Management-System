@@ -76,20 +76,23 @@ module.exports = async (req, res) => {
           console.error('Row color update failed after status update:', colorError);
         }
 
-        // Log the change
-        await sql`
-          INSERT INTO audit_logs (user_id, username, action, application_row, application_title, field_name, old_value, new_value)
-          VALUES (
-            ${authResult.user.userId},
-            ${authResult.user.username},
-            'update',
-            ${req.query.rowIndex},
-            ${application['APPROVED RESEARCH TITLE'] || 'N/A'},
-            ${'Research Ethics Clearance Application Status'},
-            ${oldStatus},
-            ${statusText}
-          )
-        `;
+        try {
+          await sql`
+            INSERT INTO audit_logs (user_id, username, action, application_row, application_title, field_name, old_value, new_value)
+            VALUES (
+              ${authResult.user.userId},
+              ${authResult.user.username},
+              'update',
+              ${req.query.rowIndex},
+              ${application['APPROVED RESEARCH TITLE'] || 'N/A'},
+              ${'Research Ethics Clearance Application Status'},
+              ${oldStatus},
+              ${statusText}
+            )
+          `;
+        } catch (auditError) {
+          console.error('Audit log failed after status update:', auditError);
+        }
 
         return res.status(200).json({ message: 'Status updated successfully' });
       }

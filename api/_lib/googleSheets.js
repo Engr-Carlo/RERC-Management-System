@@ -99,9 +99,11 @@ async function updateApplicationFields(rowIndex, updates) {
       range: `${sheetName}!1:1`,
     });
 
-    const headers = response.data.values[0];
+    const headers = [...(response.data.values?.[0] || [])];
     const normalize = value => String(value).toLowerCase().replace(/[^a-z]/g, '');
-    const data = updates.map(({ fieldName, value }) => {
+    const data = [];
+
+    for (const { fieldName, value } of updates) {
       let columnIndex = headers.indexOf(fieldName);
 
       if (columnIndex === -1) {
@@ -114,15 +116,24 @@ async function updateApplicationFields(rowIndex, updates) {
       }
 
       if (columnIndex === -1) {
-        throw new Error(`Column "${fieldName}" not found`);
+        if (!/status/i.test(fieldName)) {
+          throw new Error(`Column "${fieldName}" not found`);
+        }
+
+        columnIndex = headers.length;
+        headers.push(fieldName);
+        data.push({
+          range: `${sheetName}!${numberToColumnLetter(columnIndex)}1`,
+          values: [[fieldName]],
+        });
       }
 
       const columnLetter = numberToColumnLetter(columnIndex);
-      return {
+      data.push({
         range: `${sheetName}!${columnLetter}${rowIndex}`,
         values: [[value]],
-      };
-    });
+      });
+    }
 
     await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId,
